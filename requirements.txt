@@ -1,0 +1,6 @@
+yfinance
+numpy
+scipy
+rich
+typer
+ib_insync
