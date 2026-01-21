@@ -123,5 +123,14 @@ def dashboard(ticker: str, source: str = "auto"):
         client.disconnect()
 
 
+@app.command()
+def tui():
+    """
+    Launch the interactive Textual TUI Dashboard.
+    """
+    from src.tui.app import AlgoTradingApp
+    app = AlgoTradingApp()
+    app.run()
+
 if __name__ == "__main__":
     app()

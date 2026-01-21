@@ -5,7 +5,7 @@ from rich.table import Table
 from datetime import datetime, timedelta
 import sys
 
-console = Console()
+
 
 
 def calculate_probability_cones(ticker: str, provider=None):

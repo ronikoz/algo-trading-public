@@ -6,7 +6,7 @@ from rich.panel import Panel
 from datetime import datetime, timedelta
 import sys
 
-console = Console()
+
 
 def get_iv_rank_and_skew(ticker: str, provider=None):
     """
