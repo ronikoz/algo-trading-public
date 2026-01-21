@@ -93,7 +93,24 @@ class AlgoTradingApp(App):
     async def on_input_submitted(self, message: Input.Submitted) -> None:
         """Handle ticker submission."""
         self.ticker = message.value.upper()
-        self.sub_title = f"Analyzing: {self.ticker}"
+        
+        # Detect Crypto
+        is_crypto = "/" in self.ticker or self.ticker.endswith("USDT") or self.ticker.endswith("USD")
+        
+        if is_crypto:
+            self.sub_title = f"Analyzing Crypto: {self.ticker}"
+            try:
+                from src.models.crypto_provider import CCXTProvider
+                # Lazy init or reuse if strictly needed, but simple init is fast
+                self.data_provider = CCXTProvider()
+            except Exception as e:
+                self.sub_title = f"Crypto Init Failed: {e}"
+        else:
+            self.sub_title = f"Analyzing Equity: {self.ticker}"
+            # Fallback/Default to YF
+            # If we had IBKR, we'd check that, but for now YF is default equity
+            self.data_provider = YFinanceProvider()
+
         self.refresh_dashboard()
 
     def action_refresh(self) -> None:
@@ -123,14 +140,20 @@ class AlgoTradingApp(App):
         else:
              left_col.mount(Static(Panel("Cones Unavailable"), classes="panel_view"))
 
-        # 3. GEX (Right)
-        # Note: GEX might be slow, ideally run in worker
-        analyzer = GreeksAnalyzer(self.ticker)
-        gex_panel = analyzer.analyze_gex(self.data_provider)
-        if gex_panel:
-            right_col.mount(Static(gex_panel, classes="panel_view"))
+        # 3. GEX or Crypto Stats (Right)
+        # Check if Crypto Provider
+        from src.models.crypto_provider import CCXTProvider
+        if isinstance(self.data_provider, CCXTProvider):
+             # GEX not available for Spot Crypto
+             right_col.mount(Static(Panel("GEX Analysis Unavailable for Spot Crypto\n(Requires Deribit Options Data)", title="Crypto Stats"), classes="panel_view"))
         else:
-            right_col.mount(Static(Panel("GEX Unavailable"), classes="panel_view"))
+            # Equity GEX
+            analyzer = GreeksAnalyzer(self.ticker)
+            gex_panel = analyzer.analyze_gex(self.data_provider)
+            if gex_panel:
+                right_col.mount(Static(gex_panel, classes="panel_view"))
+            else:
+                right_col.mount(Static(Panel("GEX Unavailable"), classes="panel_view"))
 
 if __name__ == "__main__":
     app = AlgoTradingApp()
