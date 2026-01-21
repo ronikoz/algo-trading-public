@@ -5,3 +5,4 @@ rich
 typer
 ib_insync
 textual
+scikit-learn

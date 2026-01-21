@@ -40,6 +40,29 @@ def calculate_probability_cones(ticker: str, provider=None):
     except Exception as e:
         return Panel(f"[red]Error: {e}[/red]")
 
+    # ML Analysis
+    ml_text = ""
+    try:
+        from src.analysis.ml_predictor import PricePredictor
+        predictor = PricePredictor(ticker, provider)
+        prediction = predictor.predict_trend(days_ahead=30)
+        
+        if prediction:
+            p_price = prediction['predicted_price']
+            slope = prediction['slope']
+            r2 = prediction['r_squared']
+            
+            trend_color = "green" if slope > 0 else "red"
+            trend_arrow = "↑" if slope > 0 else "↓"
+            
+            ml_text = (
+                f"\n[bold underline]ML Trend Projection (Linear Reg)[/bold underline]\n"
+                f"Predicted (30d): [bold {trend_color}]${p_price:.2f}[/bold {trend_color}] ({trend_arrow})\n"
+                f"Trend Strength (R²): {r2:.2f}\n"
+            )
+    except Exception as e:
+        ml_text = f"\n[dim]ML Prediction Failed: {e}[/dim]\n"
+
     # Periods to project: 7 days (Weekly), 30 days (Monthly), 60 days (Quarterly-ish)
     periods = [7, 30, 60]
     
@@ -55,7 +78,10 @@ def calculate_probability_cones(ticker: str, provider=None):
     for days in periods:
         # Formula: Range = Price * IV * sqrt(days / 365)
         time_factor = np.sqrt(days / 365.0)
-        sigma_move = price * iv * time_factor
+        
+        # FIX: Ensure min sigma move to prevent stop == limit
+        min_move = price * 0.005 # at least 0.5% move
+        sigma_move = max(price * iv * time_factor, min_move)
 
         # Calculate Sigma Levels
         # 1 Sigma
@@ -87,6 +113,7 @@ def calculate_probability_cones(ticker: str, provider=None):
         f"\n[bold underline]Trading Targets (30 Days)[/bold underline]\n"
         f"🎯 [green]Profit Target (1σ High): ${target_ranges.get('profit', 0):.2f}[/green]\n"
         f"🛑 [red]Stop Loss (1σ Low):     ${target_ranges.get('stop', 0):.2f}[/red]\n"
+        f"{ml_text}" 
         f"\n[dim]Note: Cones assume log-normal distribution. Market events can exceed 3σ.[/dim]"
     )
     
