@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Universe</h1>
+    <p>Current equity universe sourced from the SQLite store.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h3>Tracked Symbols</h3>
+    <span class="panel-sub">Read-only (managed via Telegram or CLI)</span>
+  </div>
+  <div class="universe-grid">
+    {% if universe %}
+      {% for item in universe %}
+        <div class="chip">{{ item.symbol }}</div>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state">Universe is empty.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

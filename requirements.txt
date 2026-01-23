@@ -1,9 +1,16 @@
 yfinance
 numpy
+pandas
 scipy
 rich
 typer
-ib_insync
 textual
 scikit-learn
 ccxt
+apscheduler
+python-telegram-bot
+pandas-market-calendars
+matplotlib
+fastapi
+uvicorn
+jinja2

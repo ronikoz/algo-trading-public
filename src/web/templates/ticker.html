@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>{{ symbol }}</h1>
+    {% if error %}
+      <p class="error-text">{{ error }}</p>
+    {% else %}
+      <div class="page-meta">
+        <span class="badge badge-{{ suggestion.action | lower }}">{{ suggestion.action }}</span>
+        <span class="meta-value">Score {{ '%.1f' | format(score) }}</span>
+        <span class="meta-value">Quality {{ quality }}</span>
+      </div>
+      {% if risk_tags %}
+        <div class="tag-row">
+          {% for tag in risk_tags %}
+            <span class="chip chip-muted">{{ tag }}</span>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+  <div class="range-tabs">
+    <a href="/ticker/{{ symbol }}?range=3m" class="tab {% if range_key == '3m' %}active{% endif %}">3M</a>
+    <a href="/ticker/{{ symbol }}?range=6m" class="tab {% if range_key == '6m' %}active{% endif %}">6M</a>
+    <a href="/ticker/{{ symbol }}?range=1y" class="tab {% if range_key == '1y' %}active{% endif %}">1Y</a>
+  </div>
+</section>
+
+{% if not error %}
+<section class="chart-panel">
+  <img src="{{ chart_url }}" alt="{{ symbol }} chart" class="chart-image">
+</section>
+
+<section class="grid-two">
+  <div class="panel">
+    <div class="panel-header">
+      <h3>Signal Breakdown</h3>
+      <span class="panel-sub">Balanced profile components</span>
+    </div>
+    <div class="signal-grid">
+      {% for signal in signals %}
+        <div class="signal-card">
+          <div class="signal-head">
+            <span class="signal-name">{{ signal.name }}</span>
+            <span class="signal-score">{{ '%.1f' | format(signal.score) }}</span>
+          </div>
+          <div class="signal-detail">{{ signal.details or 'No extra metrics' }}</div>
+          <div class="meter"><span style="width: {{ signal.score }}%"></span></div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header">
+      <h3>Suggestion</h3>
+      <span class="panel-sub">Buy/Sell/Hold guidance</span>
+    </div>
+    <div class="suggestion-box">
+      <div class="suggestion-title">{{ suggestion.action }}</div>
+      <div class="suggestion-meta">Confidence {{ suggestion.confidence }}</div>
+      <ul>
+        {% for reason in suggestion.reasons %}
+          <li>{{ reason }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

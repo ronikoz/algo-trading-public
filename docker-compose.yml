@@ -1,0 +1,30 @@
+version: "3.9"
+
+services:
+  opportunity-bot:
+    build: .
+    environment:
+      PROFILE: "balanced"
+      SCAN_INTERVAL_MIN: "60"
+      ALERT_SCORE_THRESHOLD: "75"
+      ALERT_SCORE_DELTA: "10"
+      ALERT_DEDUPE_HOURS: "6"
+      DB_PATH: "data/history.db"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID}"
+      UNIVERSE_FILE: "data/universe_default.txt"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  opportunity-web:
+    build: .
+    command: ["uvicorn", "src.web.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      PROFILE: "balanced"
+      DB_PATH: "data/history.db"
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

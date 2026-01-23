@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page-header">
+  <div>
+    <h1>Alerts</h1>
+    <p>Recent alert events from the opportunity engine.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h3>Recent Alerts</h3>
+    <span class="panel-sub">Latest alert triggers</span>
+  </div>
+  <div class="alert-list">
+    {% if alerts %}
+      {% for alert in alerts %}
+        <div class="alert-item">
+          <div class="alert-title">
+            <span>{{ alert.symbol }}</span>
+            <span class="alert-type">{{ alert.alert_type }}</span>
+          </div>
+          <div class="alert-meta">{{ alert.timestamp }}</div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state">No alerts yet.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

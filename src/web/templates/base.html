@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ title or "Opportunity Monitor" }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+  <div class="bg-shape shape-1"></div>
+  <div class="bg-shape shape-2"></div>
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-mark">Opportunity Monitor</span>
+      <span class="brand-sub">Signals and timing for equity opportunities</span>
+    </div>
+    <nav class="nav">
+      <a href="/" class="nav-link">Dashboard</a>
+      <a href="/universe" class="nav-link">Universe</a>
+      <a href="/alerts" class="nav-link">Alerts</a>
+    </nav>
+    <div class="status-pill">
+      <span>Profile: {{ profile or "balanced" }}</span>
+      <span class="status-dot"></span>
+      <span>Read-only</span>
+    </div>
+  </header>
+
+  <main class="site-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <span>Opportunity Monitor</span>
+    <span>Built for decisive, calm investing</span>
+  </footer>
+</body>
+</html>

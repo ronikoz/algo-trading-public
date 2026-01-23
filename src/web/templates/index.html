@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <h1>Opportunity Radar</h1>
+    <p>Monitor the strongest equity setups with balanced signals, trend context, and volatility structure. The dashboard updates from the latest scan stored in SQLite.</p>
+    <div class="hero-meta">
+      <div class="meta-card">
+        <span class="meta-label">Universe</span>
+        <span class="meta-value">{{ universe_count }}</span>
+      </div>
+      <div class="meta-card">
+        <span class="meta-label">Latest Scan</span>
+        <span class="meta-value">{{ latest_scan or "No scan yet" }}</span>
+      </div>
+      <div class="meta-card">
+        <span class="meta-label">Profile</span>
+        <span class="meta-value">{{ profile }}</span>
+      </div>
+    </div>
+  </div>
+  <div class="hero-panel">
+    <h2>Signal Snapshot</h2>
+    <p>Top opportunities are ranked by momentum, trend, mean-reversion, volatility premium, and liquidity. Suggestions use score + signal alignment.</p>
+    <a class="primary-link" href="/universe">Review universe</a>
+  </div>
+</section>
+
+<section class="grid-two">
+  <div class="panel">
+    <div class="panel-header">
+      <h3>Top Opportunities</h3>
+      <span class="panel-sub">Latest ranked list</span>
+    </div>
+    <div class="card-grid">
+      {% if opportunities %}
+        {% for opp in opportunities %}
+          <a class="card" href="/ticker/{{ opp.ticker }}">
+            <div class="card-header">
+              <span class="ticker">{{ opp.ticker }}</span>
+              <span class="badge badge-{{ opp.suggestion.action | lower }}">{{ opp.suggestion.action }}</span>
+            </div>
+            <div class="score-row">
+              <span class="score">{{ '%.1f' | format(opp.score) }}</span>
+              <span class="quality">{{ opp.quality or "unknown" }}</span>
+            </div>
+            <div class="meter">
+              <span style="width: {{ opp.score }}%"></span>
+            </div>
+            <div class="signal-tags">
+              {% for tag in opp.signal_tags %}
+                <span class="chip">{{ tag.name }} {{ '%.1f' | format(tag.score) }}</span>
+              {% endfor %}
+            </div>
+          </a>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state">No opportunities available yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <h3>Recent Alerts</h3>
+      <span class="panel-sub">Latest triggered signals</span>
+    </div>
+    <div class="alert-list">
+      {% if alerts %}
+        {% for alert in alerts %}
+          <div class="alert-item">
+            <div class="alert-title">
+              <span>{{ alert.symbol }}</span>
+              <span class="alert-type">{{ alert.alert_type }}</span>
+            </div>
+            <div class="alert-meta">{{ alert.timestamp }}</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state">No alerts have fired yet.</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

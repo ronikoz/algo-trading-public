@@ -1,150 +1,215 @@
+from datetime import datetime, timedelta
+
 import numpy as np
 from rich.panel import Panel
 from scipy.stats import norm
-from datetime import datetime, timedelta
+
+from src.analysis.analysis_types import AnalysisResult, error_result
+from src.models.data_provider import YFinanceProvider
+
 
 class GreeksAnalyzer:
     def __init__(self, ticker):
         self.ticker = ticker
-        self.risk_free_rate = 0.045 # Approx current rate
+        self.risk_free_rate = 0.045
 
     def _black_scholes_gamma(self, S, K, T, r, sigma):
-        """Estimate Gamma if IBKR data is missing"""
-        if T <= 0 or sigma <= 0: return 0
-        d1 = (np.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * np.sqrt(T))
-        gamma = norm.pdf(d1) / (S * sigma * np.sqrt(T))
-        return gamma
+        if T <= 0 or sigma <= 0 or S <= 0 or K <= 0:
+            return 0
+        d1 = (np.log(S / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+        return norm.pdf(d1) / (S * sigma * np.sqrt(T))
 
+    def _time_to_expiry(self, expiry: str) -> float:
+        for fmt in ["%Y-%m-%d", "%Y%m%d"]:
+            try:
+                exp_date = datetime.strptime(expiry, fmt)
+                days = max((exp_date - datetime.now()).days, 1)
+                return days / 365.0
+            except Exception:
+                continue
+        return 30.0 / 365.0
 
-    def _calculate_total_gex(self, S, chain):
-        """Helper to total GEX at a specific price S."""
+    def _calculate_total_gex(self, S, contracts):
         total_gex = 0
-        
-        for contract in chain.contracts:
-             try:
-                 # Re-calc T based on contract expiry (approx constant for sim)
-                 # In a real sim, T changes slightly, but we assume S change is instant
-                 T = 30.0/365.0 # simplified for simulation speed or use contract.expiry logic if available
-                 if contract.iv <= 0: iv = 0.001
-                 else: iv = contract.iv
-                 
-                 gamma = self._black_scholes_gamma(S, contract.strike, T, self.risk_free_rate, iv)
-                 contribution = contract.oi * gamma * S * 100
-                 
-                 if contract.right == 'C':
-                     total_gex += contribution
-                 else:
-                     total_gex -= contribution
-             except: continue
-             
+        for contract in contracts:
+            try:
+                T = self._time_to_expiry(contract.expiry)
+                iv = contract.iv if contract.iv > 0 else 0.001
+                gamma = self._black_scholes_gamma(
+                    S, contract.strike, T, self.risk_free_rate, iv
+                )
+                contribution = contract.oi * gamma * S * 100
+                if contract.right == "C":
+                    total_gex += contribution
+                else:
+                    total_gex -= contribution
+            except Exception:
+                continue
         return total_gex
 
-    def _find_zero_gamma(self, current_price, chain):
-        """Scans for Zero Gamma Level."""
-        # Search range: +/- 15%
+    def _find_zero_gamma(self, current_price, contracts):
         lower = current_price * 0.85
         upper = current_price * 1.15
-        
-        # Coarse scan
-        prices = np.linspace(lower, upper, 20)
-        gex_values = [self._calculate_total_gex(p, chain) for p in prices]
-        
-        # Find sign change
-        zero_price = None
-        for i in range(len(gex_values)-1):
-            if np.sign(gex_values[i]) != np.sign(gex_values[i+1]):
-                # Interpolate
-                y1, y2 = gex_values[i], gex_values[i+1]
-                x1, x2 = prices[i], prices[i+1]
-                # Linear interp where y=0
-                # y - y1 = m(x - x1) -> 0 - y1 = (y2-y1)/(x2-x1) * (x - x1)
-                if (y2 - y1) != 0:
-                    zero_price = x1 - y1 * (x2 - x1) / (y2 - y1)
-                break
-                
-        return zero_price
+        prices = np.linspace(lower, upper, 41)
+        gex_values = [self._calculate_total_gex(p, contracts) for p in prices]
 
-    def analyze_gex(self, provider=None):
-        """
-        Calculates Total Net Gamma Exposure (GEX) using DataProvider.
-        """
+        zero_price = None
+        method = "min_abs"
+
+        for i in range(len(gex_values) - 1):
+            if np.sign(gex_values[i]) != np.sign(gex_values[i + 1]):
+                x1, x2 = prices[i], prices[i + 1]
+                y1, y2 = gex_values[i], gex_values[i + 1]
+                if y2 - y1 == 0:
+                    zero_price = x1
+                    break
+                for _ in range(12):
+                    mid = (x1 + x2) / 2
+                    y_mid = self._calculate_total_gex(mid, contracts)
+                    if np.sign(y_mid) == np.sign(y1):
+                        x1, y1 = mid, y_mid
+                    else:
+                        x2, y2 = mid, y_mid
+                zero_price = (x1 + x2) / 2
+                method = "bisection"
+                break
+
+        if zero_price is None:
+            abs_vals = [abs(v) for v in gex_values]
+            idx = int(np.argmin(abs_vals))
+            zero_price = float(prices[idx])
+
+        return zero_price, method
+
+    def compute_gex(self, provider=None) -> AnalysisResult:
         if provider is None:
-            # Fallback to YFinance Provider if no provider passed (legacy)
-            from src.models.data_provider import YFinanceProvider
             provider = YFinanceProvider()
 
         try:
-            # Get Chain Dates
             dates = provider.get_chain_dates(self.ticker)
             if not dates:
-                return Panel(f"[red]No options found for {self.ticker}[/red]")
-            
-            # Target Closest Expiry
+                return error_result(f"No options found for {self.ticker}.")
+
             target_date = datetime.now() + timedelta(days=30)
+
             def parse_date(d):
                 for fmt in ["%Y-%m-%d", "%Y%m%d"]:
-                    try: return datetime.strptime(d, fmt)
-                    except: continue
+                    try:
+                        return datetime.strptime(d, fmt)
+                    except Exception:
+                        continue
                 return datetime.max
-                
+
             expiry = min(dates, key=lambda x: abs((parse_date(x) - target_date).days))
-            
-            # Get Full Chain
             chain = provider.get_option_chain(self.ticker, expiry)
-            if not chain:
-                return Panel("[red]Could not fetch option chain.[/red]")
-            
-            S = chain.underlying_price
-            if S == 0:
-                    S = provider.get_current_price(self.ticker)
-            
-            # Calc Current GEX
+            if not chain or not chain.contracts:
+                return error_result("Could not fetch option chain.")
+
+            S = chain.underlying_price or provider.get_current_price(self.ticker)
+            if S <= 0:
+                return error_result("Underlying price unavailable.")
+
+            contracts = chain.contracts
+            if len(contracts) > 400:
+                lower = S * 0.8
+                upper = S * 1.2
+                contracts = [c for c in contracts if lower <= c.strike <= upper]
+
+            filtered_contracts = contracts
             total_gex = 0
             total_oi_calls = 0
             total_oi_puts = 0
-            
-            # We iterate manually here for OI stats, could reuse helper if we returned stats
-            for contract in chain.contracts:
-                    try:
-                        exp_date = parse_date(contract.expiry)
-                        T_days = (exp_date - datetime.now()).days
-                        T = max(T_days, 1) / 365.0
-                    except:
-                        T = 30/365.0
-                        
-                    iv = contract.iv
-                    if iv <= 0: iv = 0.001
-                    
-                    gamma = self._black_scholes_gamma(S, contract.strike, T, self.risk_free_rate, iv)
+
+            for contract in filtered_contracts:
+                try:
+                    T = self._time_to_expiry(contract.expiry)
+                    iv = contract.iv if contract.iv > 0 else 0.001
+                    gamma = self._black_scholes_gamma(
+                        S, contract.strike, T, self.risk_free_rate, iv
+                    )
                     contribution = contract.oi * gamma * S * 100
-                    
-                    if contract.right == 'C':
+
+                    if contract.right == "C":
                         total_oi_calls += contract.oi
                         total_gex += contribution
                     else:
                         total_oi_puts += contract.oi
                         total_gex -= contribution
-            
-            # Find Zero Gamma
-            zero_level = self._find_zero_gamma(S, chain)
-            zero_text = "N/A"
-            if zero_level:
-                dist = zero_level - S
-                zero_text = f"${zero_level:.2f} ({dist:+.2f})"
+                except Exception:
+                    continue
 
-            # Interpretation
-            regime = "High Volatility (Acc.)" if total_gex < 0 else "Low Volatility (Stubborn)"
-            color = "red" if total_gex < 0 else "green"
-            
-            panel = Panel(
-                    f"Net Gamma: [bold {color}]${total_gex/1_000_000:.2f}M[/bold {color}]\n"
-                    f"Regime:   [bold]{regime}[/bold]\n"
-                    f"Flip Lvl: [bold yellow]{zero_text}[/bold yellow]\n"
-                    f"Call OI:  {total_oi_calls} | Put OI: {total_oi_puts}",
-                    title=f"GEX Tracker (Expiry {expiry})",
-                    border_style=color
+            zero_level, zero_method = self._find_zero_gamma(S, filtered_contracts)
+
+            regime = (
+                "High Volatility (Acc.)"
+                if total_gex < 0
+                else "Low Volatility (Stubborn)"
             )
-            return panel
+            contract_count = len(filtered_contracts)
+            quality = (
+                "high"
+                if contract_count >= 200
+                else "medium"
+                if contract_count >= 80
+                else "low"
+            )
+            if chain.meta.get("partial"):
+                quality = "medium" if quality == "high" else quality
 
+            warnings = []
+            if contract_count < 80:
+                warnings.append(
+                    "Limited option chain coverage; GEX confidence reduced."
+                )
+
+            return AnalysisResult(
+                ok=True,
+                data={
+                    "total_gex": total_gex,
+                    "regime": regime,
+                    "zero_level": zero_level,
+                    "zero_method": zero_method,
+                    "call_oi": total_oi_calls,
+                    "put_oi": total_oi_puts,
+                    "expiry": expiry,
+                    "price": S,
+                    "contract_count": contract_count,
+                },
+                warnings=warnings,
+                quality=quality,
+            )
         except Exception as e:
-            return Panel(f"[red]GEX Analysis Error: {e}[/red]")
+            return error_result(f"GEX Analysis Error: {e}")
+
+    def analyze_gex(self, provider=None):
+        result = self.compute_gex(provider)
+        return render_gex(result)
+
+
+def render_gex(result: AnalysisResult) -> Panel:
+    if not result.ok:
+        message = result.errors[0] if result.errors else "Unknown error."
+        return Panel(f"[red]{message}[/red]", title="GEX Tracker")
+
+    data = result.data
+    total_gex = data["total_gex"]
+    color = "red" if total_gex < 0 else "green"
+    zero_text = "N/A"
+    if data.get("zero_level") is not None:
+        dist = data["zero_level"] - data["price"]
+        zero_text = f"${data['zero_level']:.2f} ({dist:+.2f})"
+
+    warning_text = ""
+    if result.warnings:
+        warning_text = "\n[dim]Warnings: " + "; ".join(result.warnings) + "[/dim]"
+
+    return Panel(
+        f"Net Gamma: [bold {color}]${total_gex / 1_000_000:.2f}M[/bold {color}]\n"
+        f"Regime:   [bold]{data['regime']}[/bold]\n"
+        f"Flip Lvl: [bold yellow]{zero_text}[/bold yellow]\n"
+        f"Call OI:  {data['call_oi']} | Put OI: {data['put_oi']}\n"
+        f"Contracts: {data['contract_count']} | Quality: {result.quality}"
+        f"{warning_text}",
+        title=f"GEX Tracker (Expiry {data['expiry']})",
+        border_style=color,
+    )
